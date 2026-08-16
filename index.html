@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#17132f">
+  <meta name="description" content="Puzzle Blast is an original portrait-first block placement puzzle game with Classic and Ranked modes.">
+  <meta property="og:title" content="Puzzle Blast">
+  <meta property="og:description" content="Place colorful blocks, clear lines, build combos, and climb unlimited Ranked levels.">
+  <meta property="og:image" content="assets/brand/app-icon.png">
+  <title>Puzzle Blast</title>
+  <link rel="icon" href="assets/brand/app-icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="style.css">
+  <script src="game-core.js" defer></script>
+  <script src="script.js" defer></script>
+  <script>if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));</script>
+</head>
+<body data-theme="dark">
+  <div class="app-shell" id="appShell">
+    <div class="ambient" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+
+    <section class="screen splash-screen is-active" data-screen="splash" aria-label="Puzzle Blast loading">
+      <div class="splash-mark" aria-hidden="true">
+        <span class="burst-block burst-a"></span><span class="burst-block burst-b"></span>
+        <span class="burst-block burst-c"></span><span class="burst-block burst-d"></span><b></b>
+      </div>
+      <img class="splash-logo" src="assets/brand/puzzle-blast-logo.svg" alt="Puzzle Blast">
+      <p>Find your flow. Clear the grid.</p>
+    </section>
+
+    <main class="screen home-screen" data-screen="home">
+      <header class="home-topbar">
+        <button class="icon-btn" type="button" data-open="settings" aria-label="Open settings">⚙</button>
+        <span class="best-pill"><small>CLASSIC BEST</small><strong id="homeBest">0</strong></span>
+        <button class="icon-btn" type="button" data-open="achievements" aria-label="Open achievements">◆</button>
+      </header>
+      <div class="home-brand">
+        <div class="mini-burst" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b></div>
+        <img src="assets/brand/puzzle-blast-logo.svg" alt="Puzzle Blast">
+        <p>Classic block puzzle. Endless possibilities.</p>
+      </div>
+      <div class="home-actions">
+        <button class="primary-btn hero-btn" type="button" data-action="choose-mode"><span>PLAY</span><small>Place • Clear • Flow</small></button>
+        <div class="quick-grid">
+          <button class="glass-btn" type="button" data-open="tutorial"><span>?</span>How to play</button>
+          <button class="glass-btn" type="button" data-open="leaderboard"><span>♛</span>Leaderboard</button>
+          <button class="glass-btn" type="button" data-action="daily"><span>☼</span>Daily challenge</button>
+          <button class="glass-btn" type="button" data-open="settings"><span>⚙</span>Settings</button>
+        </div>
+      </div>
+      <div class="daily-strip" id="dailyStrip">
+        <div><small>DAILY SPARK</small><strong id="dailyDate">TODAY</strong></div>
+        <div><small>BEST</small><strong id="dailyBest">0</strong></div>
+      </div>
+    </main>
+
+    <section class="screen panel-screen" data-screen="mode-select" aria-labelledby="modeTitle">
+      <header class="screen-header"><button class="back-btn" type="button" data-back="home" aria-label="Back">‹</button><div><small>PUZZLE BLAST</small><h1 id="modeTitle">Choose your mode</h1></div><span></span></header>
+      <div class="mode-stack">
+        <article class="mode-card classic-card">
+          <div class="mode-art" aria-hidden="true"><span></span><span></span><span></span></div>
+          <small>PLAY WITHOUT LIMITS</small><h2>Classic</h2>
+          <p>No levels. No objectives. Keep clearing until no move remains.</p>
+          <div class="mode-stats"><span><small>BEST</small><strong id="classicCardBest">0</strong></span><span><small>LINES</small><strong id="classicCardLines">0</strong></span></div>
+          <button class="primary-btn" type="button" data-action="start-classic">Play Classic</button>
+        </article>
+        <article class="mode-card ranked-card">
+          <div class="mode-art ranked-art" aria-hidden="true"><span></span><span></span><span></span></div>
+          <small>COMPLETE. PROGRESS. MASTER.</small><h2>Ranked</h2>
+          <p>Unlimited procedural levels, fresh boards, and clear objectives.</p>
+          <div class="mode-stats"><span><small>LEVEL</small><strong id="rankedCardLevel">1</strong></span><span><small>BEST</small><strong id="rankedCardBest">0</strong></span></div>
+          <button class="primary-btn ranked-btn" type="button" data-action="start-ranked">Continue Ranked</button>
+        </article>
+      </div>
+    </section>
+
+    <section class="screen game-screen" data-screen="game" aria-label="Puzzle Blast game">
+      <header class="game-hud">
+        <div class="hud-title"><small id="modeLabel">CLASSIC</small><strong id="levelLabel">ENDLESS</strong></div>
+        <button class="pause-btn" id="pauseButton" type="button" aria-label="Pause game"><i></i><i></i></button>
+        <div class="score-pair">
+          <div class="hud-stat score-stat"><small>SCORE</small><strong id="scoreValue">0</strong><em id="newBestBadge">NEW BEST!</em></div>
+          <div class="hud-stat"><small id="bestLabel">BEST</small><strong id="bestValue">0</strong></div>
+        </div>
+        <div class="objective-wrap" id="objectiveWrap">
+          <div><small>OBJECTIVE</small><strong id="objectiveLabel">Clear lines</strong></div>
+          <span id="objectiveProgress">0 / 3</span>
+          <div class="objective-track"><i id="objectiveBar"></i></div>
+        </div>
+        <div class="classic-meta" id="classicMeta"><span>LINES <strong id="linesValue">0</strong></span><span>COMBO <strong id="comboValue">×0</strong></span></div>
+      </header>
+
+      <div class="game-stage" id="gameStage">
+        <div class="streak-banner" id="streakBanner"><span>STREAK <strong id="streakValue">×0</strong></span><i><b id="streakBar"></b></i></div>
+        <div class="board-wrap" id="boardWrap">
+          <div class="board" id="board" role="grid" aria-label="9 by 9 puzzle board"></div>
+          <div class="board-flash" id="boardFlash"></div>
+          <div class="particle-layer" id="particleLayer" aria-hidden="true"></div>
+          <div class="score-layer" id="scoreLayer" aria-live="polite"></div>
+        </div>
+        <p class="drag-hint" id="dragHint">Drag a piece onto the grid</p>
+        <div class="piece-tray" id="pieceTray" aria-label="Available pieces"></div>
+      </div>
+      <div class="drag-ghost" id="dragGhost" aria-hidden="true"></div>
+    </section>
+
+    <section class="screen panel-screen" data-screen="tutorial" aria-labelledby="tutorialTitle">
+      <header class="screen-header"><button class="back-btn" type="button" data-back="home" aria-label="Back">‹</button><div><small>LEARN THE FLOW</small><h1 id="tutorialTitle">How to play</h1></div><span></span></header>
+      <div class="tutorial-card">
+        <div class="tutorial-demo" id="tutorialDemo" aria-hidden="true"></div>
+        <small id="tutorialStep">STEP 1 OF 5</small><h2 id="tutorialHeading">Drag a block</h2><p id="tutorialCopy">Press and hold any piece, then move it toward the board.</p>
+        <div class="tutorial-dots" id="tutorialDots"></div>
+        <div class="tutorial-actions"><button class="glass-btn" id="tutorialPrev" type="button">Back</button><button class="primary-btn" id="tutorialNext" type="button">Next</button></div>
+      </div>
+    </section>
+
+    <section class="screen panel-screen" data-screen="settings" aria-labelledby="settingsTitle">
+      <header class="screen-header"><button class="back-btn" type="button" data-back="home" aria-label="Back">‹</button><div><small>MAKE IT YOURS</small><h1 id="settingsTitle">Settings</h1></div><span></span></header>
+      <div class="settings-list">
+        <div class="setting-row"><div><strong>Sound effects</strong><small>Placement, clears, and UI feedback</small></div><label class="switch"><input id="soundSetting" type="checkbox"><span></span></label></div>
+        <div class="setting-row"><div><strong>Music</strong><small>Calm generative background loop</small></div><label class="switch"><input id="musicSetting" type="checkbox"><span></span></label></div>
+        <div class="setting-row range-row"><div><strong>Master volume</strong><small id="volumeReadout">70%</small></div><input id="volumeSetting" type="range" min="0" max="100" step="5"></div>
+        <div class="setting-row"><div><strong>Haptic feedback</strong><small>Vibration on supported devices</small></div><label class="switch"><input id="hapticSetting" type="checkbox"><span></span></label></div>
+        <div class="setting-row"><div><strong>Reduced motion</strong><small>Quieter transitions and particles</small></div><label class="switch"><input id="motionSetting" type="checkbox"><span></span></label></div>
+        <label class="setting-row select-row"><div><strong>Theme</strong><small>Change the visual atmosphere</small></div><select id="themeSetting"><option value="system">System</option><option value="dark">Aurora</option><option value="midnight">Midnight</option><option value="light">Minimal Light</option><option value="pastel">Pastel</option></select></label>
+        <button class="danger-btn" id="resetProgress" type="button">Reset all progress</button>
+      </div>
+    </section>
+
+    <section class="screen panel-screen" data-screen="achievements" aria-labelledby="achievementsTitle">
+      <header class="screen-header"><button class="back-btn" type="button" data-back="home" aria-label="Back">‹</button><div><small>YOUR MILESTONES</small><h1 id="achievementsTitle">Achievements</h1></div><span id="achievementCount">0 / 6</span></header>
+      <div class="achievement-grid" id="achievementGrid"></div>
+    </section>
+
+    <section class="screen panel-screen" data-screen="leaderboard" aria-labelledby="leaderboardTitle">
+      <header class="screen-header"><button class="back-btn" type="button" data-back="home" aria-label="Back">‹</button><div><small>THIS DEVICE</small><h1 id="leaderboardTitle">Local leaderboard</h1></div><span></span></header>
+      <div class="leaderboard-tabs"><button class="is-active" type="button" data-board-mode="classic">Classic</button><button type="button" data-board-mode="ranked">Ranked</button><button type="button" data-board-mode="daily">Daily</button></div>
+      <ol class="leaderboard-list" id="leaderboardList"></ol>
+      <p class="privacy-note">Scores stay on this device. No global ranking is implied.</p>
+    </section>
+
+    <div class="modal-layer" id="modalLayer" aria-hidden="true">
+      <section class="modal-card" id="pauseModal" data-modal="pause" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+        <small>TAKE A BREATH</small><h2 id="pauseTitle">Paused</h2><p>Your board is waiting.</p>
+        <button class="primary-btn" type="button" data-action="resume">Resume</button>
+        <button class="glass-btn" type="button" data-action="restart">Restart</button>
+        <button class="glass-btn" type="button" data-action="pause-settings">Settings</button>
+        <button class="text-btn" type="button" data-action="home">Main menu</button>
+      </section>
+      <section class="modal-card result-card" id="gameOverModal" data-modal="game-over" role="dialog" aria-modal="true" aria-labelledby="gameOverTitle">
+        <div class="result-emblem">×</div><small id="gameOverMode">CLASSIC RUN</small><h2 id="gameOverTitle">Game over</h2><p id="resultCallout">The grid is full of good decisions.</p>
+        <div class="result-score"><small>FINAL SCORE</small><strong id="finalScore">0</strong></div>
+        <div class="result-grid"><span><small>BEST</small><strong id="finalBest">0</strong></span><span><small>LINES</small><strong id="finalLines">0</strong></span><span><small>BEST COMBO</small><strong id="finalCombo">×0</strong></span><span><small>LEVEL</small><strong id="finalLevel">—</strong></span></div>
+        <button class="primary-btn" type="button" data-action="play-again">Play again</button><button class="text-btn" type="button" data-action="home">Main menu</button>
+      </section>
+      <section class="modal-card result-card level-card" id="levelModal" data-modal="level-complete" role="dialog" aria-modal="true" aria-labelledby="levelCompleteTitle">
+        <div class="result-emblem">✓</div><small>RANKED MILESTONE</small><h2 id="levelCompleteTitle">Level complete!</h2><p id="completedObjective">Objective complete</p>
+        <div class="result-score"><small>SCORE</small><strong id="levelScore">0</strong></div>
+        <div class="result-grid"><span><small>LINES</small><strong id="levelLines">0</strong></span><span><small>BEST</small><strong id="levelBest">0</strong></span><span><small>COMBO</small><strong id="levelCombo">×0</strong></span><span><small>NEXT</small><strong id="nextLevel">2</strong></span></div>
+        <button class="primary-btn" type="button" data-action="next-level">Next level</button><button class="text-btn" type="button" data-action="home">Main menu</button>
+      </section>
+      <section class="modal-card" id="confirmModal" data-modal="confirm" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+        <small>PLEASE CONFIRM</small><h2 id="confirmTitle">Reset progress?</h2><p id="confirmCopy">This removes scores, levels, achievements, and settings from this device.</p>
+        <button class="danger-btn" type="button" data-action="confirm-reset">Reset everything</button><button class="glass-btn" type="button" data-action="close-modal">Cancel</button>
+      </section>
+      <section class="modal-card" id="modeInfoModal" data-modal="mode-info" role="dialog" aria-modal="true" aria-labelledby="modeInfoTitle">
+        <small>MODE GUIDE</small><h2 id="modeInfoTitle">Classic</h2><p id="modeInfoCopy"></p><button class="primary-btn" type="button" data-action="accept-mode">Got it</button>
+      </section>
+    </div>
+
+    <div class="toast-stack" id="toastStack" aria-live="polite"></div>
+  </div>
+</body>
+</html>

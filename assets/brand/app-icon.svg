@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Puzzle Blast app icon</title>
+  <desc id="desc">Four colorful rounded blocks orbit a bright central diamond on a dark violet background.</desc>
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="35%" r="75%"><stop stop-color="#40358d"/><stop offset=".55" stop-color="#201945"/><stop offset="1" stop-color="#0e0c22"/></radialGradient>
+    <linearGradient id="a" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#79f7ff"/><stop offset="1" stop-color="#17addf"/></linearGradient>
+    <linearGradient id="b" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#d99cff"/><stop offset="1" stop-color="#8157e9"/></linearGradient>
+    <linearGradient id="c" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#ffaf98"/><stop offset="1" stop-color="#ff4f78"/></linearGradient>
+    <linearGradient id="d" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#ffe982"/><stop offset="1" stop-color="#ffad38"/></linearGradient>
+    <filter id="s" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="22" stdDeviation="18" flood-color="#080716" flood-opacity=".55"/></filter>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="168" fill="none" stroke="#8b7eff" stroke-width="3" stroke-dasharray="8 18" opacity=".28"/>
+  <g filter="url(#s)" transform="rotate(10 256 256)">
+    <rect x="195" y="73" width="122" height="122" rx="32" fill="url(#a)"/>
+    <rect x="317" y="195" width="122" height="122" rx="32" fill="url(#c)"/>
+    <rect x="195" y="317" width="122" height="122" rx="32" fill="url(#d)"/>
+    <rect x="73" y="195" width="122" height="122" rx="32" fill="url(#b)"/>
+  </g>
+  <path d="m256 184 72 72-72 72-72-72Z" fill="#fff"/>
+  <path d="m256 203 53 53-53 53-53-53Z" fill="#b9fbff"/>
+  <path d="m389 76 13 34 34 13-34 13-13 34-13-34-34-13 34-13Z" fill="#ffe26f"/>
+</svg>

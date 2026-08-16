@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 260" role="img" aria-labelledby="title desc">
+  <title id="title">Puzzle Blast</title>
+  <desc id="desc">Colorful geometric blocks forming an energetic star burst beside the Puzzle Blast wordmark.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#16132f"/><stop offset="1" stop-color="#28205c"/></linearGradient>
+    <linearGradient id="cyan" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#69f5ff"/><stop offset="1" stop-color="#22b8e9"/></linearGradient>
+    <linearGradient id="violet" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#c58cff"/><stop offset="1" stop-color="#7b55ed"/></linearGradient>
+    <linearGradient id="coral" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#ff9a8d"/><stop offset="1" stop-color="#ff5278"/></linearGradient>
+    <linearGradient id="amber" x1="0" x2="1" y1="0" y2="1"><stop stop-color="#ffe574"/><stop offset="1" stop-color="#ffae3d"/></linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="12" stdDeviation="10" flood-color="#090718" flood-opacity=".45"/></filter>
+  </defs>
+  <rect width="720" height="260" rx="48" fill="url(#bg)"/>
+  <g transform="translate(54 42)" filter="url(#shadow)">
+    <rect x="54" y="0" width="66" height="66" rx="17" fill="url(#cyan)" transform="rotate(12 87 33)"/>
+    <rect x="111" y="51" width="66" height="66" rx="17" fill="url(#coral)" transform="rotate(12 144 84)"/>
+    <rect x="47" y="108" width="66" height="66" rx="17" fill="url(#amber)" transform="rotate(12 80 141)"/>
+    <rect x="0" y="50" width="66" height="66" rx="17" fill="url(#violet)" transform="rotate(12 33 83)"/>
+    <path d="M89 73 106 90 89 107 72 90Z" fill="#fff" opacity=".92"/>
+    <path d="m148 8 8-20 8 20 20 8-20 8-8 20-8-20-20-8Z" fill="#ffe574"/>
+  </g>
+  <g fill="#fff" font-family="Arial Rounded MT Bold,Arial,sans-serif" font-weight="900" letter-spacing="-3">
+    <text x="252" y="116" font-size="70">PUZZLE</text>
+    <text x="252" y="190" font-size="76" fill="#72efff">BLAST</text>
+  </g>
+  <path d="M255 208h360" stroke="#ffcf5d" stroke-width="8" stroke-linecap="round" opacity=".9"/>
+</svg>
