@@ -71,6 +71,14 @@ function fillColumn(board, column, except = []) {
 }
 
 {
+  assert.equal(Core.SCORE_CONFIG.PLACEMENT_SCORE_PER_BLOCK, 100, "placement score is centrally configured");
+  assert.equal(Core.scorePlacement(1), 100, "single block placement scores 100");
+  assert.equal(Core.scorePlacement(5), 500, "placement score counts individual piece cells");
+  assert.equal(Core.scorePlacement(8), 800, "large pieces score every placed block");
+  assert.equal(Core.scorePlacement(Number.NaN), 0, "invalid placement counts cannot corrupt the score");
+}
+
+{
   const scoring = Core.scoreClear(1, 1, 1);
   assert.equal(scoring.total, 500, "single clear base score is 500");
   assert.ok(Core.scoreClear(2, 2, 2).total > 1000, "multi clear and streak earn a transparent bonus");

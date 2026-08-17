@@ -7,6 +7,15 @@
 
   const BOARD_SIZE = 9;
   const COLORS = ["cyan", "violet", "coral", "amber", "mint", "blue", "pink"];
+  const SCORE_CONFIG = Object.freeze({
+    PLACEMENT_SCORE_PER_BLOCK: 100,
+    PAIR_SCORE: 500,
+    LINE_CLEAR_SCORE: 500,
+    MULTI_LINE_BONUS: 250,
+    STREAK_MULTIPLIER: 0.25,
+    STREAK_MULTIPLIER_CAP: 1.5,
+    COMBO_BONUS: 150
+  });
 
   const SHAPES = [
     { id: "dot", cells: [[0, 0]], weight: 9, tier: 1 },
@@ -62,18 +71,37 @@
     return placements;
   }
 
-  function hasAnyMove(board, pieces) {
-    return pieces.some((piece) => findPlacements(board, piece).length > 0);
+  function hasPlacement(board, shape) {
+    for (let y = 0; y <= BOARD_SIZE - shape.height; y += 1) {
+      for (let x = 0; x <= BOARD_SIZE - shape.width; x += 1) {
+        if (canPlace(board, shape, x, y)) return true;
+      }
+    }
+    return false;
   }
 
-  function getCompletedLines(board) {
+  function hasAnyMove(board, pieces) {
+    return pieces.some((piece) => hasPlacement(board, piece));
+  }
+
+  function getCompletedLines(board, candidateRows = null, candidateColumns = null) {
     const rows = [];
     const columns = [];
-    for (let y = 0; y < BOARD_SIZE; y += 1) {
-      if (Array.from({ length: BOARD_SIZE }, (_, x) => board[indexOfCell(x, y)]).every(Boolean)) rows.push(y);
+    const rowsToCheck = candidateRows || Array.from({ length: BOARD_SIZE }, (_, index) => index);
+    const columnsToCheck = candidateColumns || Array.from({ length: BOARD_SIZE }, (_, index) => index);
+    for (const y of rowsToCheck) {
+      let complete = true;
+      for (let x = 0; x < BOARD_SIZE; x += 1) {
+        if (!board[indexOfCell(x, y)]) { complete = false; break; }
+      }
+      if (complete) rows.push(y);
     }
-    for (let x = 0; x < BOARD_SIZE; x += 1) {
-      if (Array.from({ length: BOARD_SIZE }, (_, y) => board[indexOfCell(x, y)]).every(Boolean)) columns.push(x);
+    for (const x of columnsToCheck) {
+      let complete = true;
+      for (let y = 0; y < BOARD_SIZE; y += 1) {
+        if (!board[indexOfCell(x, y)]) { complete = false; break; }
+      }
+      if (complete) columns.push(x);
     }
     return { rows, columns };
   }
@@ -82,14 +110,18 @@
     if (!canPlace(board, piece, originX, originY)) return null;
     const nextBoard = board.slice();
     const placed = [];
+    const touchedRows = new Set();
+    const touchedColumns = new Set();
     piece.cells.forEach(([x, y]) => {
       const boardX = originX + x;
       const boardY = originY + y;
       const index = indexOfCell(boardX, boardY);
       nextBoard[index] = piece.color;
       placed.push(index);
+      touchedRows.add(boardY);
+      touchedColumns.add(boardX);
     });
-    const lines = getCompletedLines(nextBoard);
+    const lines = getCompletedLines(nextBoard, touchedRows, touchedColumns);
     const clearSet = new Set();
     lines.rows.forEach((row) => {
       for (let x = 0; x < BOARD_SIZE; x += 1) clearSet.add(indexOfCell(x, row));
@@ -173,12 +205,17 @@
     return pieces;
   }
 
+  function scorePlacement(blockCount) {
+    const normalizedCount = Number.isFinite(blockCount) ? Math.max(0, Math.floor(blockCount)) : 0;
+    return normalizedCount * SCORE_CONFIG.PLACEMENT_SCORE_PER_BLOCK;
+  }
+
   function scoreClear(lineCount, streak, combo) {
     if (!lineCount) return { total: 0, base: 0, multiBonus: 0, streakBonus: 0, comboBonus: 0 };
-    const base = lineCount * 500;
-    const multiBonus = lineCount > 1 ? (lineCount - 1) * 250 : 0;
-    const streakBonus = Math.round(base * Math.min(1.5, Math.max(0, streak - 1) * 0.25));
-    const comboBonus = combo > 1 ? (combo - 1) * 150 : 0;
+    const base = lineCount * SCORE_CONFIG.LINE_CLEAR_SCORE;
+    const multiBonus = lineCount > 1 ? (lineCount - 1) * SCORE_CONFIG.MULTI_LINE_BONUS : 0;
+    const streakBonus = Math.round(base * Math.min(SCORE_CONFIG.STREAK_MULTIPLIER_CAP, Math.max(0, streak - 1) * SCORE_CONFIG.STREAK_MULTIPLIER));
+    const comboBonus = combo > 1 ? (combo - 1) * SCORE_CONFIG.COMBO_BONUS : 0;
     return { base, multiBonus, streakBonus, comboBonus, total: base + multiBonus + streakBonus + comboBonus };
   }
 
@@ -243,8 +280,8 @@
   }
 
   return {
-    BOARD_SIZE, COLORS, SHAPES, createBoard, indexOfCell, canPlace, findPlacements, hasAnyMove,
+    BOARD_SIZE, COLORS, SCORE_CONFIG, SHAPES, createBoard, indexOfCell, canPlace, findPlacements, hasPlacement, hasAnyMove,
     getCompletedLines, placePiece, clearCells, mulberry32, hashSeed, generatePiece, generateTray,
-    scoreClear, generateObjective, generateRankedBoard, objectiveProgress, rankedDifficulty
+    scorePlacement, scoreClear, generateObjective, generateRankedBoard, objectiveProgress, rankedDifficulty
   };
 });
