@@ -4,6 +4,16 @@
   const Core = window.PuzzleBlastCore;
   const STORAGE_KEY = "puzzleBlast.v1";
   const STREAK_WINDOW = 12000;
+  const mobileQuery = window.matchMedia?.("(hover: none) and (pointer: coarse)");
+  const isMobile = Boolean(mobileQuery?.matches || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent));
+  const isLowEnd = Boolean((navigator.deviceMemory && navigator.deviceMemory <= 4) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4));
+  const performanceProfile = {
+    mobile: isMobile,
+    lowEnd: isLowEnd,
+    particleLimit: isLowEnd ? 18 : isMobile ? 32 : 56,
+    particleScale: isLowEnd ? 0.35 : isMobile ? 0.58 : 1,
+    shakeScale: isLowEnd ? 0 : isMobile ? 0.55 : 1
+  };
   const ACHIEVEMENTS = [
     { id: "firstLine", icon: "✦", title: "First Spark", text: "Clear your first line." },
     { id: "lineMaster", icon: "≡", title: "Line Master", text: "Clear 100 lines." },
@@ -16,7 +26,7 @@
     { heading: "Drag a block", copy: "Press and hold any piece, then move it toward the board.", demo: "drag" },
     { heading: "Place it on the grid", copy: "The glowing preview shows exactly where your piece lands.", demo: "place" },
     { heading: "Complete a line", copy: "Fill every cell in a row or column to complete it.", demo: "line" },
-    { heading: "Clear and score", copy: "Multiple lines, combos, and streaks award more points.", demo: "clear" },
+    { heading: "Place and score", copy: "Every block scores 100 points. Lines, combos, and streaks stack on top.", demo: "clear" },
     { heading: "Keep your flow", copy: "The run ends only when none of your three pieces can fit.", demo: "moves" }
   ];
 
@@ -175,12 +185,34 @@
     pendingMode: null,
     returnScreen: "home"
   };
+  game.boardCells = [];
+  game.renderedBoard = Array(81).fill(undefined);
+  game.previewIndices = [];
+  game.boardMetrics = null;
+  game.dragFrame = 0;
+  game.pendingPointer = null;
+  game.scoreFrame = 0;
+  game.streakFrame = 0;
+  game.particlePool = [];
+  game.activeParticles = new Set();
+  game.scorePopup = null;
 
   function applyTheme() {
     let theme = data.settings.theme;
     if (theme === "system") theme = prefersDark() ? "dark" : "light";
     document.body.dataset.theme = theme;
     document.body.classList.toggle("reduced-motion", data.settings.reducedMotion);
+    document.body.classList.toggle("mobile-performance", performanceProfile.mobile);
+    document.body.classList.toggle("low-end-performance", performanceProfile.lowEnd);
+  }
+
+  function enablePerformanceMode() {
+    if (performanceProfile.lowEnd) return;
+    performanceProfile.lowEnd = true;
+    performanceProfile.particleLimit = 18;
+    performanceProfile.particleScale = 0.35;
+    performanceProfile.shakeScale = 0;
+    document.body.classList.add("low-end-performance");
   }
 
   function updateHome() {
@@ -209,14 +241,14 @@
     elements.modalLayer.classList.add("is-open");
     elements.modalLayer.setAttribute("aria-hidden", "false");
     document.querySelectorAll(".modal-card").forEach((modal) => modal.classList.toggle("is-active", modal.dataset.modal === name));
-    sound.play("open");
+    if (!document.hidden) sound.play("open");
   }
 
   function closeModal() {
     elements.modalLayer.classList.remove("is-open");
     elements.modalLayer.setAttribute("aria-hidden", "true");
     document.querySelectorAll(".modal-card").forEach((modal) => modal.classList.remove("is-active"));
-    sound.play("close");
+    if (!document.hidden) sound.play("close");
   }
 
   function toast(message) {
@@ -237,8 +269,8 @@
     elements.themeSetting.value = data.settings.theme;
   }
 
-  function renderBoard() {
-    if (!elements.board.children.length) {
+  function renderBoard(indices = null, force = false) {
+    if (!game.boardCells.length) {
       const fragment = document.createDocumentFragment();
       for (let index = 0; index < 81; index += 1) {
         const cell = document.createElement("div");
@@ -248,11 +280,16 @@
         fragment.append(cell);
       }
       elements.board.append(fragment);
+      game.boardCells = Array.from(elements.board.children);
     }
-    [...elements.board.children].forEach((cell, index) => {
+    const updates = indices || game.board.map((_, index) => index);
+    updates.forEach((index) => {
+      const cell = game.boardCells[index];
       const color = game.board[index];
+      if (!force && game.renderedBoard[index] === color) return;
       cell.className = `cell${color ? ` filled color-${color}` : ""}`;
       cell.setAttribute("aria-label", color ? "Occupied cell" : "Empty cell");
+      game.renderedBoard[index] = color;
     });
   }
 
@@ -279,9 +316,8 @@
       slot.className = "piece-slot";
       slot.dataset.pieceIndex = index;
       slot.setAttribute("aria-label", `${piece.id} puzzle piece`);
-      if (!Core.findPlacements(game.board, piece).length) slot.classList.add("is-disabled");
+      if (!Core.hasPlacement(game.board, piece)) slot.classList.add("is-disabled");
       slot.append(buildPiece(piece));
-      slot.addEventListener("pointerdown", beginDrag);
       elements.pieceTray.append(slot);
     });
   }
@@ -314,7 +350,22 @@
     }
   }
 
+  function resetTransientEffects() {
+    clearDrag();
+    if (game.scoreFrame) cancelAnimationFrame(game.scoreFrame);
+    if (game.streakFrame) cancelAnimationFrame(game.streakFrame);
+    window.clearTimeout(game.scorePopupTimer);
+    game.scoreFrame = 0;
+    game.streakFrame = 0;
+    game.scorePopupTimer = 0;
+    game.pendingPointer = null;
+    elements.scoreValue.parentElement.classList.remove("is-pulsing");
+    game.scorePopup?.classList.remove("is-active");
+    game.activeParticles.forEach((particle) => particle.getAnimations().forEach((animation) => animation.cancel()));
+  }
+
   function startGame(mode, options = {}) {
+    resetTransientEffects();
     closeModal();
     game.mode = mode;
     game.level = mode === "ranked" ? data.ranked.currentLevel : 1;
@@ -335,11 +386,13 @@
     game.paused = false;
     game.locked = false;
     game.newBestShown = false;
-    renderBoard();
+    game.renderedBoard.fill(undefined);
+    renderBoard(null, true);
     renderTray();
     updateHud();
     updateStreakDisplay();
     showScreen("game");
+    cacheBoardMetrics();
     sound.ensure();
     sound.startMusic();
     haptic(12);
@@ -360,20 +413,33 @@
     startGame(mode);
   }
 
-  function beginDrag(event) {
+  function cacheBoardMetrics() {
+    if (!game.boardCells.length) return;
+    const boardRect = elements.board.getBoundingClientRect();
+    const firstCell = game.boardCells[0].getBoundingClientRect();
+    const secondCell = game.boardCells[1].getBoundingClientRect();
+    game.boardMetrics = {
+      boardRect,
+      cellWidth: firstCell.width,
+      cellHeight: firstCell.height,
+      firstLeft: firstCell.left,
+      firstTop: firstCell.top,
+      pitch: secondCell.left - firstCell.left
+    };
+  }
+
+  function beginDrag(event, slot = event.currentTarget) {
     if (game.locked || game.paused || game.state !== "PLAYING") return;
-    const slot = event.currentTarget;
     const pieceIndex = Number(slot.dataset.pieceIndex);
     const piece = game.pieces[pieceIndex];
     if (!piece) return;
     event.preventDefault();
     slot.setPointerCapture?.(event.pointerId);
-    game.drag = { pointerId: event.pointerId, pieceIndex, piece, slot, valid: false, originX: 0, originY: 0 };
+    game.drag = { pointerId: event.pointerId, pieceIndex, piece, slot, valid: false, originX: null, originY: null };
     slot.classList.add("is-dragging");
     elements.dragGhost.innerHTML = "";
     elements.dragGhost.append(buildPiece(piece));
-    const firstCell = elements.board.firstElementChild.getBoundingClientRect();
-    elements.dragGhost.style.setProperty("--ghost-cell", `${firstCell.width}px`);
+    elements.dragGhost.style.setProperty("--ghost-cell", `${game.boardMetrics.cellWidth}px`);
     elements.dragGhost.querySelector(".piece").style.gridTemplateColumns = `repeat(${piece.width}, var(--ghost-cell))`;
     elements.dragGhost.querySelector(".piece").style.gridTemplateRows = `repeat(${piece.height}, var(--ghost-cell))`;
     elements.dragGhost.classList.add("is-active");
@@ -384,17 +450,27 @@
 
   function updateDrag(clientX, clientY) {
     if (!game.drag) return;
+    game.pendingPointer = { clientX, clientY };
+    if (game.dragFrame) return;
+    game.dragFrame = requestAnimationFrame(() => {
+      game.dragFrame = 0;
+      if (!game.pendingPointer) return;
+      const pointer = game.pendingPointer;
+      game.pendingPointer = null;
+      processDragPosition(pointer.clientX, pointer.clientY);
+    });
+  }
+
+  function processDragPosition(clientX, clientY) {
+    if (!game.drag || !game.boardMetrics) return;
     const offset = Math.max(76, Math.min(118, window.innerHeight * .105));
     const ghostY = clientY - offset;
-    elements.dragGhost.style.left = `${clientX}px`;
-    elements.dragGhost.style.top = `${ghostY}px`;
-    const firstCell = elements.board.firstElementChild.getBoundingClientRect();
-    const secondCell = elements.board.children[1].getBoundingClientRect();
-    const pitch = secondCell.left - firstCell.left;
-    const ghostLeft = clientX - game.drag.piece.width * firstCell.width / 2;
-    const ghostTop = ghostY - game.drag.piece.height * firstCell.height / 2;
-    const originX = Math.round((ghostLeft - firstCell.left) / pitch);
-    const originY = Math.round((ghostTop - firstCell.top) / pitch);
+    elements.dragGhost.style.transform = `translate3d(${clientX}px, ${ghostY}px, 0) translate(-50%, -50%)`;
+    const ghostLeft = clientX - game.drag.piece.width * game.boardMetrics.cellWidth / 2;
+    const ghostTop = ghostY - game.drag.piece.height * game.boardMetrics.cellHeight / 2;
+    const originX = Math.round((ghostLeft - game.boardMetrics.firstLeft) / game.boardMetrics.pitch);
+    const originY = Math.round((ghostTop - game.boardMetrics.firstTop) / game.boardMetrics.pitch);
+    if (originX === game.drag.originX && originY === game.drag.originY) return;
     game.drag.originX = originX;
     game.drag.originY = originY;
     game.drag.valid = Core.canPlace(game.board, game.drag.piece, originX, originY);
@@ -402,13 +478,17 @@
   }
 
   function showPreview(piece, originX, originY, valid) {
-    [...elements.board.children].forEach((cell) => cell.classList.remove("preview-valid", "preview-invalid"));
+    game.previewIndices.forEach((index) => game.boardCells[index].classList.remove("preview-valid", "preview-invalid"));
+    const nextPreview = [];
     piece.cells.forEach(([x, y]) => {
       const boardX = originX + x;
       const boardY = originY + y;
       if (boardX < 0 || boardY < 0 || boardX >= 9 || boardY >= 9) return;
-      elements.board.children[Core.indexOfCell(boardX, boardY)].classList.add(valid ? "preview-valid" : "preview-invalid");
+      const index = Core.indexOfCell(boardX, boardY);
+      game.boardCells[index].classList.add(valid ? "preview-valid" : "preview-invalid");
+      nextPreview.push(index);
     });
+    game.previewIndices = nextPreview;
   }
 
   function clearDrag() {
@@ -416,12 +496,17 @@
     game.drag.slot?.classList.remove("is-dragging");
     elements.dragGhost.classList.remove("is-active");
     elements.dragGhost.innerHTML = "";
-    [...elements.board.children].forEach((cell) => cell.classList.remove("preview-valid", "preview-invalid"));
+    game.previewIndices.forEach((index) => game.boardCells[index].classList.remove("preview-valid", "preview-invalid"));
+    game.previewIndices = [];
+    game.pendingPointer = null;
+    if (game.dragFrame) cancelAnimationFrame(game.dragFrame);
+    game.dragFrame = 0;
     game.drag = null;
   }
 
-  function endDrag() {
+  function endDrag(event) {
     if (!game.drag) return;
+    if (event) processDragPosition(event.clientX, event.clientY);
     const { valid, pieceIndex, piece, originX, originY } = game.drag;
     clearDrag();
     if (!valid) {
@@ -439,13 +524,16 @@
     if (!result) return;
     game.locked = true;
     game.board = result.board;
-    renderBoard();
+    renderBoard(result.placed);
     sound.play("place");
     haptic(24);
     spawnParticles(result.placed, piece.color, 1);
+    const placementScore = Core.scorePlacement(result.placed.length);
+    addScore(placementScore);
+    showScoreFeedback({ placement: placementScore, placed: result.placed });
     const lineCount = result.lines.rows.length + result.lines.columns.length;
     if (lineCount) {
-      await resolveClear(result, lineCount);
+      await resolveClear(result, lineCount, placementScore);
     } else {
       game.combo = 0;
       game.streak = 0;
@@ -474,22 +562,30 @@
     game.recentPieces = game.recentPieces.slice(-12);
   }
 
-  async function resolveClear(result, lineCount) {
+  async function resolveClear(result, lineCount, placementScore) {
     game.combo += 1;
     game.bestCombo = Math.max(game.bestCombo, game.combo);
     game.streak += 1;
     game.streakExpires = performance.now() + STREAK_WINDOW;
     if (lineCount > 1) game.multiClears += 1;
     const scoring = Core.scoreClear(lineCount, game.streak, game.combo);
-    result.clearIndices.forEach((index) => elements.board.children[index].classList.add("clearing"));
-    elements.boardFlash.classList.remove("is-active");
-    void elements.boardFlash.offsetWidth;
-    elements.boardFlash.classList.add("is-active");
+    result.clearIndices.forEach((index) => game.boardCells[index].classList.add("clearing"));
+    elements.boardFlash.getAnimations().forEach((animation) => animation.cancel());
+    elements.boardFlash.animate?.([
+      { opacity: 0 },
+      { opacity: 1, offset: .3 },
+      { opacity: 0 }
+    ], { duration: performanceProfile.mobile ? 340 : 450, easing: "ease-out" });
     spawnParticles(result.clearIndices, null, Math.min(2.2, 1 + lineCount * .25));
-    showScorePopup(scoring.total, lineCount, game.streak);
-    if (lineCount > 1 && !data.settings.reducedMotion) {
-      elements.gameStage.closest(".game-screen").classList.add("is-shaking");
-      window.setTimeout(() => elements.gameStage.closest(".game-screen").classList.remove("is-shaking"), 300);
+    showScoreFeedback({ placement: placementScore, clear: scoring, lineCount, streak: game.streak, combo: game.combo, placed: result.placed });
+    if (lineCount > 1 && !data.settings.reducedMotion && performanceProfile.shakeScale) {
+      const shake = 3 * performanceProfile.shakeScale;
+      elements.gameStage.closest(".game-screen").animate?.([
+        { transform: "translateX(0)" },
+        { transform: `translateX(${-shake}px)` },
+        { transform: `translateX(${shake}px)` },
+        { transform: "translateX(0)" }
+      ], { duration: 240, easing: "ease-out" });
     }
     sound.play(lineCount > 1 ? "combo" : "clear", Math.min(1.3, .85 + lineCount * .12));
     haptic(lineCount > 1 ? [28, 35, 42] : 38);
@@ -498,26 +594,32 @@
     game.lines += lineCount;
     data.totalLines += lineCount;
     addScore(scoring.total);
-    renderBoard();
+    renderBoard(result.clearIndices);
     updateStreakDisplay();
     updateHud();
   }
 
   function addScore(points) {
-    const start = game.score;
     game.score += points;
+    const start = game.displayedScore;
+    const target = game.score;
     const duration = data.settings.reducedMotion ? 20 : 420;
     const started = performance.now();
+    if (game.scoreFrame) cancelAnimationFrame(game.scoreFrame);
     elements.scoreValue.parentElement.classList.add("is-pulsing");
     const tick = (now) => {
       const progress = Math.min(1, (now - started) / duration);
       const eased = 1 - Math.pow(1 - progress, 3);
-      game.displayedScore = Math.round(start + points * eased);
+      game.displayedScore = Math.round(start + (target - start) * eased);
       elements.scoreValue.textContent = formatNumber(game.displayedScore);
-      if (progress < 1) requestAnimationFrame(tick);
-      else elements.scoreValue.parentElement.classList.remove("is-pulsing");
+      if (progress < 1) game.scoreFrame = requestAnimationFrame(tick);
+      else {
+        game.scoreFrame = 0;
+        game.displayedScore = target;
+        elements.scoreValue.parentElement.classList.remove("is-pulsing");
+      }
     };
-    requestAnimationFrame(tick);
+    game.scoreFrame = requestAnimationFrame(tick);
     updateBestScores();
   }
 
@@ -534,9 +636,13 @@
     }
     if (game.score > previous && !game.newBestShown) {
       game.newBestShown = true;
-      elements.newBestBadge.classList.remove("is-visible");
-      void elements.newBestBadge.offsetWidth;
-      elements.newBestBadge.classList.add("is-visible");
+      elements.newBestBadge.getAnimations().forEach((animation) => animation.cancel());
+      elements.newBestBadge.animate?.([
+        { opacity: 0, transform: "translateY(5px) scale(.8)" },
+        { opacity: 1, transform: "none", offset: .2 },
+        { opacity: 1, transform: "none", offset: .7 },
+        { opacity: 0, transform: "translateY(-5px)" }
+      ], { duration: 1400, easing: "cubic-bezier(.2,.8,.2,1)" });
       sound.play("best");
       haptic([20, 30, 20, 30, 50]);
       spawnParticles([4], "amber", 1.5);
@@ -545,37 +651,75 @@
     updateHud();
   }
 
-  function showScorePopup(points, lines, streak) {
-    const popup = document.createElement("div");
-    popup.className = "score-popup";
-    const reason = lines > 1 ? `${lines} LINES · COMBO ×${lines}` : streak > 1 ? `STREAK ×${streak}` : "LINE CLEAR";
-    popup.innerHTML = `<small>${reason}</small><strong>+${formatNumber(points)}</strong>`;
-    elements.scoreLayer.append(popup);
-    window.setTimeout(() => popup.remove(), 950);
+  function showScoreFeedback({ placement, clear = null, lineCount = 0, streak = 0, combo = 0, placed = [] }) {
+    if (!game.scorePopup) {
+      game.scorePopup = document.createElement("div");
+      game.scorePopup.className = "score-popup";
+      elements.scoreLayer.append(game.scorePopup);
+    }
+    const centerIndex = placed[Math.floor(placed.length / 2)] ?? 40;
+    const metrics = game.boardMetrics;
+    if (metrics) {
+      const x = centerIndex % Core.BOARD_SIZE;
+      const y = Math.floor(centerIndex / Core.BOARD_SIZE);
+      game.scorePopup.style.left = `${metrics.firstLeft - metrics.boardRect.left + x * metrics.pitch + metrics.cellWidth / 2}px`;
+      game.scorePopup.style.top = `${metrics.firstTop - metrics.boardRect.top + y * metrics.pitch}px`;
+    }
+    const rows = [`<span><small>PLACEMENT</small><b>+${formatNumber(placement)}</b></span>`];
+    if (clear) {
+      rows.push(`<span><small>${lineCount > 1 ? `${lineCount} LINE CLEAR` : "LINE CLEAR"}</small><b>+${formatNumber(clear.base)}</b></span>`);
+      if (clear.multiBonus) rows.push(`<span><small>MULTI-LINE BONUS</small><b>+${formatNumber(clear.multiBonus)}</b></span>`);
+      if (clear.streakBonus) rows.push(`<span><small>STREAK ×${streak}</small><b>+${formatNumber(clear.streakBonus)}</b></span>`);
+      if (clear.comboBonus) rows.push(`<span><small>COMBO ×${combo}</small><b>+${formatNumber(clear.comboBonus)}</b></span>`);
+      rows.push(`<strong><small>TOTAL</small>+${formatNumber(placement + clear.total)}</strong>`);
+    }
+    game.scorePopup.innerHTML = rows.join("");
+    game.scorePopup.classList.toggle("is-combined", Boolean(clear));
+    game.scorePopup.classList.remove("is-active");
+    requestAnimationFrame(() => game.scorePopup?.classList.add("is-active"));
+    window.clearTimeout(game.scorePopupTimer);
+    game.scorePopupTimer = window.setTimeout(() => game.scorePopup?.classList.remove("is-active"), clear ? 1100 : 760);
   }
 
   function spawnParticles(indices, fixedColor, intensity = 1) {
-    if (data.settings.reducedMotion) intensity *= .25;
-    const boardRect = elements.board.getBoundingClientRect();
-    const limited = indices.slice(0, Math.ceil(22 * intensity));
+    if (document.hidden) return;
+    if (data.settings.reducedMotion) intensity *= .2;
+    intensity *= performanceProfile.particleScale;
+    const metrics = game.boardMetrics;
+    if (!metrics) return;
+    let remaining = Math.max(0, performanceProfile.particleLimit - game.activeParticles.size);
+    if (!remaining) return;
+    const limited = indices.slice(0, Math.min(indices.length, Math.ceil(16 * intensity)));
     limited.forEach((index, order) => {
-      const rect = elements.board.children[index]?.getBoundingClientRect();
-      if (!rect) return;
       const count = Math.max(1, Math.floor(2 * intensity));
-      for (let particleIndex = 0; particleIndex < count; particleIndex += 1) {
-        const particle = document.createElement("i");
+      for (let particleIndex = 0; particleIndex < count && remaining; particleIndex += 1) {
+        const particle = game.particlePool.pop() || document.createElement("i");
         const color = fixedColor || game.board[index] || Core.COLORS[(order + particleIndex) % Core.COLORS.length];
         particle.className = "particle";
-        particle.style.left = `${rect.left - boardRect.left + rect.width / 2}px`;
-        particle.style.top = `${rect.top - boardRect.top + rect.height / 2}px`;
+        const x = index % Core.BOARD_SIZE;
+        const y = Math.floor(index / Core.BOARD_SIZE);
+        particle.style.left = `${metrics.firstLeft - metrics.boardRect.left + x * metrics.pitch + metrics.cellWidth / 2}px`;
+        particle.style.top = `${metrics.firstTop - metrics.boardRect.top + y * metrics.pitch + metrics.cellHeight / 2}px`;
         particle.style.setProperty("--particle-color", colorToHex(color));
-        particle.style.setProperty("--dx", `${(Math.random() - .5) * 84 * intensity}px`);
-        particle.style.setProperty("--dy", `${-22 - Math.random() * 58 * intensity}px`);
-        particle.style.animationDelay = `${Math.random() * 60}ms`;
         elements.particleLayer.append(particle);
-        window.setTimeout(() => particle.remove(), 750);
+        game.activeParticles.add(particle);
+        remaining -= 1;
+        const dx = (Math.random() - .5) * 78 * intensity;
+        const dy = -18 - Math.random() * 52 * intensity;
+        const animation = particle.animate([
+          { transform: "translate3d(-50%, -50%, 0) scale(1)", opacity: 1 },
+          { transform: `translate3d(calc(-50% + ${dx}px), calc(-50% + ${dy}px), 0) rotate(160deg) scale(.35)`, opacity: 0 }
+        ], { duration: 520, delay: Math.random() * 45, easing: "cubic-bezier(.2,.7,.2,1)" });
+        animation.onfinish = () => recycleParticle(particle);
+        animation.oncancel = () => recycleParticle(particle);
       }
     });
+  }
+
+  function recycleParticle(particle) {
+    if (!game.activeParticles.delete(particle)) return;
+    particle.remove();
+    if (game.particlePool.length < performanceProfile.particleLimit) game.particlePool.push(particle);
   }
 
   function colorToHex(color) {
@@ -587,6 +731,7 @@
     elements.streakBanner.classList.toggle("is-active", active);
     elements.streakValue.textContent = `×${game.streak}`;
     if (!active) elements.streakBar.style.transform = "scaleX(0)";
+    if (active && !game.streakFrame && !document.hidden) game.streakFrame = requestAnimationFrame(animateStreak);
   }
 
   function animateStreak(now) {
@@ -599,7 +744,8 @@
         updateStreakDisplay();
       }
     }
-    requestAnimationFrame(animateStreak);
+    if (game.streakExpires && !game.paused && !document.hidden) game.streakFrame = requestAnimationFrame(animateStreak);
+    else game.streakFrame = 0;
   }
 
   function checkAchievements() {
@@ -685,15 +831,23 @@
   function pauseGame() {
     if (game.locked || game.state !== "PLAYING") return;
     game.paused = true;
+    game.pausedAt = performance.now();
     game.state = "PAUSED";
     clearDrag();
+    if (game.streakFrame) cancelAnimationFrame(game.streakFrame);
+    game.streakFrame = 0;
+    sound.stopMusic();
     openModal("pause");
   }
 
   function resumeGame() {
     closeModal();
+    if (game.streakExpires && game.pausedAt) game.streakExpires += performance.now() - game.pausedAt;
+    game.pausedAt = 0;
     game.paused = false;
     game.state = "PLAYING";
+    sound.startMusic();
+    updateStreakDisplay();
   }
 
   function renderTutorial() {
@@ -768,13 +922,17 @@
 
   function wait(duration) { return new Promise((resolve) => window.setTimeout(resolve, duration)); }
 
+  elements.pieceTray.addEventListener("pointerdown", (event) => {
+    const slot = event.target.closest(".piece-slot");
+    if (slot) beginDrag(event, slot);
+  });
+
   document.addEventListener("pointermove", (event) => {
     if (game.drag && event.pointerId === game.drag.pointerId) {
-      event.preventDefault();
       updateDrag(event.clientX, event.clientY);
     }
-  }, { passive: false });
-  document.addEventListener("pointerup", (event) => { if (game.drag && event.pointerId === game.drag.pointerId) endDrag(); });
+  }, { passive: true });
+  document.addEventListener("pointerup", (event) => { if (game.drag && event.pointerId === game.drag.pointerId) endDrag(event); }, { passive: true });
   document.addEventListener("pointercancel", clearDrag);
 
   document.addEventListener("click", (event) => {
@@ -816,16 +974,54 @@
   elements.volumeSetting.addEventListener("input", () => { data.settings.volume = Number(elements.volumeSetting.value); elements.volumeReadout.textContent = `${data.settings.volume}%`; saveData(); });
   elements.themeSetting.addEventListener("change", () => { data.settings.theme = elements.themeSetting.value; applyTheme(); saveData(); });
 
-  document.addEventListener("visibilitychange", () => { if (document.hidden && game.state === "PLAYING") pauseGame(); });
+  let resizeFrame = 0;
+  const refreshLayoutMetrics = () => {
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      cacheBoardMetrics();
+    });
+  };
+  window.addEventListener("resize", refreshLayoutMetrics, { passive: true });
+  window.addEventListener("orientationchange", refreshLayoutMetrics, { passive: true });
+
+  document.addEventListener("visibilitychange", () => {
+    document.body.classList.toggle("app-hidden", document.hidden);
+    if (document.hidden) {
+      game.activeParticles.forEach((particle) => particle.getAnimations().forEach((animation) => animation.cancel()));
+      if (game.streakFrame) cancelAnimationFrame(game.streakFrame);
+      game.streakFrame = 0;
+      sound.stopMusic();
+      if (game.state === "PLAYING") pauseGame();
+      return;
+    }
+    cacheBoardMetrics();
+    if (!game.paused) sound.startMusic();
+    updateStreakDisplay();
+  });
   window.addEventListener("contextmenu", (event) => { if (event.target.closest(".game-screen")) event.preventDefault(); });
   window.matchMedia?.("(prefers-color-scheme: dark)").addEventListener?.("change", () => { if (data.settings.theme === "system") applyTheme(); });
+
+  if (performanceProfile.mobile && !performanceProfile.lowEnd && "PerformanceObserver" in window) {
+    let longTasks = 0;
+    try {
+      const observer = new PerformanceObserver((list) => {
+        longTasks += list.getEntries().filter((entry) => entry.duration >= 80).length;
+        if (longTasks >= 3) {
+          enablePerformanceMode();
+          observer.disconnect();
+        }
+      });
+      observer.observe({ type: "longtask", buffered: true });
+    } catch { /* Long-task detection is optional. */ }
+  }
 
   applyTheme();
   syncSettings();
   updateHome();
-  renderBoard();
+  renderBoard(null, true);
+  cacheBoardMetrics();
   renderTutorial();
-  requestAnimationFrame(animateStreak);
   window.setTimeout(() => {
     showScreen("home");
     if (!data.tutorialComplete) window.setTimeout(() => { showScreen("tutorial"); game.tutorialIndex = 0; renderTutorial(); }, 500);
